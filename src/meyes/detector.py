@@ -1,13 +1,15 @@
-"""Pure gaze-classification logic (no camera, no OS calls) so it can be unit tested.
+"""Gesture-agnostic hold detection (no camera, no OS calls) so it can be unit tested.
 
-The tracker feeds a vertical gaze score per frame:
+Each frame a gesture produces one signed score: negative means the "scroll up"
+gesture, positive means the "scroll down" gesture (see ``meyes.gestures``).
+The detector:
 
-    score = mean(eyeLookDown) - mean(eyeLookUp)      in [-1, 1]
-
-Positive means looking down, negative means looking up. To count as *really*
-looking up/down the (baseline-corrected, smoothed) score has to cross a
-threshold and stay there for a dwell time. While held, the detector emits a
-scroll event every ``repeat_interval`` seconds.
+1. calibrates a neutral baseline (median of the first ``calibration_time`` s),
+2. smooths the baseline-corrected score with an EMA,
+3. requires it to stay past a threshold for ``dwell_time`` before scrolling,
+4. repeats a scroll every ``repeat_interval`` while held,
+5. releases only once the score falls below ``release_ratio`` x threshold
+   (hysteresis, so it doesn't flicker at the edge).
 """
 
 from __future__ import annotations
@@ -15,53 +17,30 @@ from __future__ import annotations
 import statistics
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Mapping
 
 
 class Direction(Enum):
     UP = "up"
     DOWN = "down"
 
-
-@dataclass(frozen=True)
-class GazeSample:
-    look_up: float
-    look_down: float
-    blink: float
-
-    @property
-    def score(self) -> float:
-        """Signed vertical gaze: > 0 down, < 0 up."""
-        return self.look_down - self.look_up
-
-    @classmethod
-    def from_blendshapes(cls, shapes: Mapping[str, float]) -> GazeSample:
-        def avg(*names: str) -> float:
-            return sum(shapes.get(n, 0.0) for n in names) / len(names)
-
-        return cls(
-            look_up=avg("eyeLookUpLeft", "eyeLookUpRight"),
-            look_down=avg("eyeLookDownLeft", "eyeLookDownRight"),
-            blink=avg("eyeBlinkLeft", "eyeBlinkRight"),
-        )
+    def flipped(self) -> Direction:
+        return Direction.UP if self is Direction.DOWN else Direction.DOWN
 
 
 @dataclass
-class GazeConfig:
+class DetectorConfig:
+    up_threshold: float = 0.45
     down_threshold: float = 0.35
-    up_threshold: float = 0.25
-    # Fraction of the threshold the score must drop below to release a hold.
     release_ratio: float = 0.6
-    dwell_time: float = 0.5
+    dwell_time: float = 0.4
     repeat_interval: float = 0.25
     smoothing: float = 0.4  # EMA alpha, 1.0 = no smoothing
-    blink_threshold: float = 0.75
     calibration_time: float = 2.0
 
 
 @dataclass
-class GazeDetector:
-    config: GazeConfig = field(default_factory=GazeConfig)
+class GestureDetector:
+    config: DetectorConfig = field(default_factory=DetectorConfig)
 
     baseline: float = 0.0
     smoothed: float | None = None
@@ -93,13 +72,12 @@ class GazeDetector:
         elapsed = self._calib_last - self._calib_start
         return min(1.0, elapsed / max(self.config.calibration_time, 1e-9))
 
-    def _calibrate(self, sample: GazeSample, t: float) -> None:
+    def _calibrate(self, score: float, t: float) -> None:
         if self._calib_start is None:
             self._calib_start = t
         self._calib_last = t
-        if sample.blink < self.config.blink_threshold:
-            self._calib_samples.append(sample.score)
-        if t - self._calib_start >= self.config.calibration_time and self._calib_samples:
+        self._calib_samples.append(score)
+        if t - self._calib_start >= self.config.calibration_time:
             self.baseline = statistics.median(self._calib_samples)
             self.calibrated = True
             self._calib_samples.clear()
@@ -107,6 +85,7 @@ class GazeDetector:
     # -- detection -------------------------------------------------------
     @property
     def active(self) -> Direction | None:
+        """The gesture currently held (as the direction it maps to), if any."""
         return self._active
 
     @property
@@ -133,19 +112,15 @@ class GazeDetector:
             return Direction.UP
         return None
 
-    def update(self, sample: GazeSample, t: float) -> Direction | None:
-        """Feed one frame (``t`` in seconds). Returns a direction when a scroll should fire."""
+    def update(self, score: float, t: float) -> Direction | None:
+        """Feed one frame's score (``t`` in seconds). Returns a direction when a scroll should fire."""
         cfg = self.config
         if not self.calibrated:
-            self._calibrate(sample, t)
-            return None
-
-        # Ignore blink frames entirely: they don't advance or break a hold.
-        if sample.blink >= cfg.blink_threshold:
+            self._calibrate(score, t)
             return None
 
         a = cfg.smoothing
-        self.smoothed = sample.score if self.smoothed is None else a * sample.score + (1 - a) * self.smoothed
+        self.smoothed = score if self.smoothed is None else a * score + (1 - a) * self.smoothed
 
         direction = self._classify(self.relative_score)
 

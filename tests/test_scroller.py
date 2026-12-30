@@ -1,7 +1,7 @@
 import pytest
 from pynput.keyboard import Key
 
-from meyes.gaze import Direction
+from meyes.detector import Direction
 from meyes.scroller import Scroller
 
 
@@ -58,3 +58,9 @@ def test_toggle_reversed_keys():
     assert s.toggle_reversed() is False
     s.scroll(Direction.DOWN)
     assert kb.taps == [Key.up, Key.down]
+
+
+def test_permission_helpers_return_bool():
+    from meyes.scroller import input_permission_ok
+
+    assert isinstance(input_permission_ok(), bool)

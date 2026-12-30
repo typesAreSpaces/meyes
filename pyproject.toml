@@ -1,7 +1,7 @@
 [project]
 name = "meyes"
 version = "0.1.0"
-description = "Scroll the current window by looking up or down at your webcam"
+description = "Scroll the current window hands-free: tilt your head, or smile and pucker, at your webcam"
 readme = "README.md"
 authors = [
     { name = "Jose Abel Castellanos Joo", email = "jabelcastellanosjoo@unm.edu" }

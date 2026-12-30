@@ -1,4 +1,4 @@
-"""meyes - scroll the current window by looking up or down."""
+"""meyes - scroll the current window hands-free with head tilts or facial expressions."""
 
 
 def main() -> None:
