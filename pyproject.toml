@@ -1,0 +1,34 @@
+[project]
+name = "meyes"
+version = "0.1.0"
+description = "Scroll the current window by looking up or down at your webcam"
+readme = "README.md"
+authors = [
+    { name = "Jose Abel Castellanos Joo", email = "jabelcastellanosjoo@unm.edu" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "mediapipe>=1.5.0",
+    "numpy>=2.6.0",
+    "opencv-contrib-python>=5.1.0.95",
+    "pynput>=1.8.2",
+]
+
+[project.scripts]
+meyes = "meyes:main"
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.pyright]
+venvPath = "."
+venv = ".venv"
